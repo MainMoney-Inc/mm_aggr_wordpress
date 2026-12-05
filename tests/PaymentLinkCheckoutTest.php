@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace MainMoney\WordPressPlugin\Tests;
 
+use MainMoney\Aggregator\Http\HttpResponse;
 use MainMoney\WordPressPlugin\CheckoutSession;
+use MainMoney\WordPressPlugin\ClientFactory;
 use MainMoney\WordPressPlugin\PaymentLinkCheckout;
+use MainMoney\WordPressPlugin\Settings;
 use PHPUnit\Framework\TestCase;
 
 final class PaymentLinkCheckoutTest extends TestCase
@@ -78,5 +81,33 @@ final class PaymentLinkCheckoutTest extends TestCase
     {
         $this->expectException(\RuntimeException::class);
         (new PaymentLinkCheckout())->open($this->resource('javascript:alert(1)'), CheckoutSession::create(currency: 'USD'), '5.00', null);
+    }
+
+    /** The same flow against the real PHP SDK resource (0.3.0), with its HTTP layer mocked. */
+    public function testWorksAgainstTheRealSdkResource(): void
+    {
+        $mock = new MockHttpClient();
+        $token = new HttpResponse(200, json_encode([
+            'access_token' => 'tok_1',
+            'token_type' => 'Bearer',
+            'expires_in' => 3600,
+            'expires_at' => (new \DateTimeImmutable('+1 hour'))->format(\DateTimeInterface::ATOM),
+        ], JSON_THROW_ON_ERROR));
+        $mock->enqueue(
+            $token,
+            new HttpResponse(200, json_encode(['id' => 'generic-1', 'merchant_reference' => 'WP-GENERIC-USD'], JSON_THROW_ON_ERROR)),
+            new HttpResponse(201, json_encode(['url' => 'https://pay.example/l/abc?s=signed'], JSON_THROW_ON_ERROR)),
+        );
+        $client = ClientFactory::fromSettings(new Settings('cid', 'secret', true, 'https://example.test/api/v1/', 'whsec'), $mock);
+        $session = CheckoutSession::create(amount: '25.00', currency: 'USD', reference: 'WP-ORDER-1', lockAmount: true);
+
+        $url = (new PaymentLinkCheckout())->open($client->paymentLinks, $session, null, null, 'Ticket');
+
+        self::assertSame('https://pay.example/l/abc?s=signed', $url);
+        self::assertStringEndsWith('/payment-links/get-or-create/', $mock->history[1]['uri']);
+        self::assertSame('WP-GENERIC-USD', $mock->history[1]['options']['json']['merchant_reference']);
+        self::assertStringEndsWith('/payment-links/generic-1/sessions/', $mock->history[2]['uri']);
+        self::assertSame('WP-ORDER-1', $mock->history[2]['options']['json']['merchant_reference']);
+        self::assertSame('25.00', $mock->history[2]['options']['json']['amount']);
     }
 }
