@@ -5,6 +5,7 @@ declare(strict_types=1);
 use MainMoney\Aggregator\Exception\AggregatorException;
 use MainMoney\WordPressPlugin\CheckoutSession;
 use MainMoney\WordPressPlugin\ClientFactory;
+use MainMoney\WordPressPlugin\PaymentLinkCheckout;
 use MainMoney\WordPressPlugin\ProxyCache;
 use MainMoney\WordPressPlugin\ProxyService;
 use MainMoney\WordPressPlugin\WebhookService;
@@ -35,6 +36,11 @@ final class Mm_Aggr_Rest
         register_rest_route($namespace, '/deposits', [
             'methods' => 'POST',
             'callback' => [self::class, 'proxy'],
+            'permission_callback' => [self::class, 'requireSession'],
+        ]);
+        register_rest_route($namespace, '/payment-link', [
+            'methods' => 'POST',
+            'callback' => [self::class, 'paymentLink'],
             'permission_callback' => [self::class, 'requireSession'],
         ]);
         register_rest_route($namespace, '/webhooks', [
@@ -76,6 +82,37 @@ final class Mm_Aggr_Rest
         );
 
         return new \WP_REST_Response($result['body'], $result['status']);
+    }
+
+    /**
+     * Payment link mode: answers the https URL of a payment opened on the generic reusable link.
+     */
+    public static function paymentLink(\WP_REST_Request $request): \WP_REST_Response|\WP_Error
+    {
+        $session = self::sessionFromRequest($request);
+        if ($session instanceof \WP_Error) {
+            return $session;
+        }
+        $settings = Mm_Aggr_Options::load();
+        if (!$settings->isConfigured()) {
+            return new \WP_Error('mm_aggr_unconfigured', 'MainMoney is not configured', ['status' => 503]);
+        }
+        $body = is_array($request->get_json_params()) ? $request->get_json_params() : [];
+        try {
+            $url = (new PaymentLinkCheckout())->open(
+                ClientFactory::fromSettings($settings)->paymentLinks,
+                $session,
+                isset($body['amount']) && is_scalar($body['amount']) ? (string) $body['amount'] : null,
+                isset($body['currency']) && is_scalar($body['currency']) ? (string) $body['currency'] : null,
+                isset($body['title']) && is_string($body['title']) ? mb_substr(wp_strip_all_tags($body['title']), 0, 140) : '',
+            );
+        } catch (\InvalidArgumentException $exception) {
+            return new \WP_Error('mm_aggr_invalid', $exception->getMessage(), ['status' => 400]);
+        } catch (AggregatorException | \RuntimeException) {
+            return new \WP_Error('mm_aggr_payment_link', 'The payment could not be started. Please try again.', ['status' => 502]);
+        }
+
+        return new \WP_REST_Response(['url' => $url], 200);
     }
 
     public static function webhook(\WP_REST_Request $request): \WP_REST_Response|\WP_Error
