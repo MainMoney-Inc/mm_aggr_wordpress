@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Docs: payment link `redirect_url` guide: https only, allowed redirect hosts (`payment_link_redirect_hosts`), the `status`/`reference`/`attempt_id` parameters the hosted page appends, the new **Return to merchant** button on stalled or failed payments, and the rule to never trust the redirect status (confirm through the API or the webhook).
+
 ## 0.2.0
 
 - feat: **payment link mode** for the shortcode: `[mm_aggr_checkout mode="link" amount="25.00" currency="USD" title="Ticket" label="Pay now"]`. A button (and an amount field when no `amount` is given) sends the visitor to the MainMoney hosted page, which takes mobile money and card. The plugin keeps one reusable free-amount link per currency (`WP-GENERIC-<CUR>`) and opens each payment on it with that payment's amount, reference and title, so no link is created per visitor.

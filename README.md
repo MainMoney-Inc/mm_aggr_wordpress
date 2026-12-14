@@ -53,6 +53,10 @@ payment's own `merchant_reference` (the shortcode `reference`, or a generated `W
 Or insert the **MainMoney Checkout** block. The wizard talks only to this
 site’s REST proxy (`/wp-json/mm-aggr/v1/...`), which calls the PHP SDK.
 
+## Returning after payment
+
+This integration uses one reusable payment link per currency and does not set a per-visitor `redirect_url`, so after paying the customer stays on the hosted page. Outcomes reach your site through the signed webhook (`mm_aggr_webhook_received`). If you set a `redirect_url` on the link in the MainMoney portal, its host must be in **SDK preferences > Allowed redirect hosts** (when that list is not empty), and the `status`/`reference`/`attempt_id` the page appends to it must never be trusted: confirm the payment through the API or the webhook.
+
 ## Examples
 
 A local WordPress site with this plugin is in [examples/wordpress-site](examples/wordpress-site).
